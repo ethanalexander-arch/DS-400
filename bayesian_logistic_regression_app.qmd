@@ -12,23 +12,13 @@ But first we will take 10 minutes to come up with a use-case where bayesian logi
 
 - Describe the scenario (target parameter, predictive feature(s))
 
-- target parameter is predicting diabetes
-
 - Describe your hypothetical priors
-
-- the priors are BMI and age
 
 - Describe your hypothetical data
 
-- the data is a A1c test measuring average blood glucose over 3 months
-
 - Describe what you would expect to see as an output. What kinds of statements will you be able to make?
 
-- as an output we would expect that as bmi and age increase so does the chance of having diabeetes
-
 - How accurate will your hypothetical model be?
-
-- i think the model would be fairly accurate even though BMI is extremely bad at predicting overall health.
 
 - Does this use-case better fit bayesian or frequentist logistic regression?
 
@@ -1083,46 +1073,13 @@ shinyApp(ui, server)
 
 ### Question & Answers Here
 
-1.  0.8/(1-.8) = 4 that is the same number form the apps equation. this means that rain is 4 times as likely as it is to not rain
-
-2.  the odds are .25 and the log odds are -1.38629. the log odds are negative because the odds are below 1. the odds cannot be a negative number because of the equation used.
-
-3.  the probability for the log odds to be exactly 0 is at 0.5 because it is equally likely for it to rain or not rain the next day. the odds are exactly 1.
-
-4.  log odds = B0+B1\* humidity = -4+ 0.1\*60 = 2
-
-    odds = e^log-odds^ =e^2^ = 7.389
-
-    probability = odds/1+odds = 7.839/1+7.839 = 88.1%
-
-5.  the odds of rain are multiplied by e\^0.15 = 1.162 or 16.2% per 1 percent increase in humidity
-
-    the log-odds change by a set amount of 0.1 per change in B1
-
-    the odds change by a percentage that changes with B1
-
-    the probability is an s curve so it doesnt change by a set percentage or a static number.
-
-6.  on an average humidity day the best guess would be 20% chance of rain and you would expect it to be between 6% and 49%. at m0 = -0.5 the chance of rain on a average humidity day is 38% with a range of 13% to 71%.
-
-7.  some of the plausible s- curves can have a negative slope where an increase in humidity leads to a lower chance of rain tomorrow. the prior rain rate histogram becomes much flatter and spread out.
-
-8.  log-odds median for humidity9am is 0.0481 and the odds median is 1.0493.
-
-    ther odds changes at 4.93% per humidity point so that means that the probability also changes at the same rate.
-
-9.  at the same level the credible and the confidence interval are similar because they are describing essentially the same thing.
-
-    the credibility interval can not describe the confidence interval because the confidence interval is describing running the same simulation many times and the interval would get the true coeficient a certain percentage of the time. the confidence interval is just saying that the true coefficient lies between 2 numbers.
-
-10. at 99 percent humidity there is a 55% chance of rain so it says to bring an umbrella. when you lower it to .2 it will being the chance of rain required to bring an umbrella down so you will end up having to take an umbrella more times and therefore get more days where there is no rain and you have an umbrella.
-
-```{r}
-stan_glm(
-  raintomorrow ~ humidity9am, data = weather,
-  family = binomial,
-  prior_intercept = normal(-1.4, 0.7),
-  prior = normal(0.07, 0.035),
-  chains = 4, iter = 2000, seed = 84735,
-  prior_PD = TRUE)
-```
+1.  odds =0.8/1-0.8 = 4 this means that rain is 4 times as likely as no rain tomorrow
+2.  odds are 0.25 and log odds are -1.386. the log odds are negative because the equation is ln odds and ln of a number less than one is negative.
+3.  the log odds are 0 when the probability of rain is 0.5.
+4.  log odds = -4 + 0.1(60) = 2, odds = e\^2 = 7.389, probability = 7.389/(1+7.389) = 0.881 so there is about an 88.1% chance of rain
+5.  the odds multiply by e\^0.15 = 1.162 every humidity point, which is about a 16.2% increase. log odds is (a) because it goes up by 0.15 every point (-1 to -0.85 from 20 to 21 and 5 to 5.15 from 60 to 61). odds is (b) because it gets multiplied by 1.162 every point but the amount changes (0.368 to 0.427 is +0.059 but 148.4 to 172.4 is +24). probability is (c) because it changes by neither (0.269 to 0.299 from 20 to 21 but only 0.9933 to 0.9942 from 60 to 61).
+6.  with the default priors the chance of rain on an average humidity day is about 20% with a plausible range of about 6% to 49%. when m0 is changed to -0.5 the chance goes up to about 38% (13% to 71%) because m0 is the log odds of rain on an average day so raising it raises the odds and the probability.
+7.  the prior s curves spread out a lot more, some are really steep and some are almost flat because the slope can be anywhere from -0.126 to 0.266 now. the rain rate histogram also gets wider (about 5% to 55%) because we are much less sure about how humidity affects rain.
+8.  the posterior median for humidity9am is 0.0481 on the log odds scale and 1.0493 on the odds scale. this means each extra humidity point increases the odds of rain by about 4.9%.
+9.  yes the intervals are very similar, the 80% credible interval is 0.0413 to 0.0548 and the 80% confidence interval is 0.0408 to 0.0544. the credible interval means there is an 80% probability the humidity coefficient is between 0.0413 and 0.0548. the confidence interval means that if we repeated the data collection many times 80% of the intervals would contain the true coefficient. the credible interval can say there is an 80% chance the true value is in this interval but the confidence interval cannot.
+10. at 99% humidity with a cutoff of 0.5 it is classified as rain because 53.6% of the predictions called for rain. when the cutoff is lowered to 0.2 the sensitivity goes up from 9.1% to 64.5% and the specificity goes down from 98.6% to 71.0%. someone who hates getting wet would prefer the lower cutoff because it catches a lot more of the rainy days even though they will carry an umbrella for nothing more often.
