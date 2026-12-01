@@ -1,0 +1,195 @@
+---
+title: "Birdie Maker or Bogey Avoider?"
+subtitle: "DS 400 Final Project: Bayesian Statistics in R"
+author: "Ethan Alexander"
+date: today
+format:
+  html:
+    embed-resources: true
+    toc: true
+    code-fold: show
+execute:
+  warning: false
+  message: false
+---
+
+## Introduction
+
+Performing well on the PGA Tour is very difficult, and elite players will look for any advantage available to them. Do the statistics show that making more birdies than the field or making fewer bogeys than the field leads to more top 10s? These stats are from the 2025 PGA Tour season, using hole-by-hole data for every hole played that year.
+
+The data excludes two tournaments: the Barracuda Championship and the Zurich Classic. This is because of the format of those events. The Barracuda uses a Stableford scoring system, which means birdies give you positive points and bogeys give you negative points. Stableford is the one time in golf where the highest number wins. The Zurich Classic was excluded because it is a two-man team event, which does not work with this analysis because you usually don't have a partner to rely on.
+
+```{r}
+#| label: setup
+library(tidyverse)   
+library(golfastr)
+library(brms)
+library(dplyr)
+library(ggplot2)
+
+dir.create("models", showWarnings = FALSE)   # saved model fits go here
+```
+
+## Data
+
+The original data is from the golfastr package. It was downloaded once and saved as a CSV so the same data isn't requested more than once. Here we remove the Barracuda and the Zurich Classic, which use non-standard tournament scoring.
+
+```{r}
+#| label: load-data
+holes <- read.csv("~/holes_2025.csv")
+
+holes <- holes |>
+  filter(!grepl("Barracuda", event)) |>
+  filter(!grepl("Zurich Classic of New Orleans", event))
+```
+
+List of tournaments for the year.
+
+```{r}
+#| label: event-list
+#| eval: false
+events <- list_tournaments(2025, tour = "pga")
+```
+
+Group every hole into birdie or better, par, or bogey or worse, and summarize each player's results at each tournament.
+
+```{r}
+#| label: player-tournament
+pt <- holes |>
+  group_by(event, player_name) |>
+  summarise(holes    = n(),
+            birdies  = sum(score < par),
+            bogeys   = sum(score > par),
+            to_par   = sum(score - par),
+            position = first(position), .groups = "drop") |>
+  mutate(pos_num = suppressWarnings(as.numeric(gsub("^T", "", position))),
+         win     = as.integer(!is.na(pos_num) & pos_num == 1),
+         top10   = as.integer(!is.na(pos_num) & pos_num <= 10))
+```
+
+## Exploring the data
+
+Total number of events played by each player (no minimum).
+
+```{r}
+#| label: starts-all
+pt |>
+  count(player_name, name = "starts") |>
+  ggplot(aes(x = starts)) +
+  geom_bar(fill = "blue") +
+  labs(x = "Events played in 2025", y = "Number of players",
+       title = "Starts per player, 2025 PGA Tour (No Minimum)") +
+  theme_minimal()
+```
+
+Total number of events played by each player (minimum 4 starts).
+
+```{r}
+#| label: starts-min
+pt |>
+  count(player_name, name = "starts") |>
+  filter(starts > 3) |>
+  ggplot(aes(x = starts)) +
+  geom_bar(fill = "blue") +
+  labs(x = "Events played in 2025", y = "Number of players",
+       title = "Starts per player, 2025 PGA Tour (4+ Starts)") +
+  theme_minimal()
+```
+
+This graph shows the average score on par 3s, 4s, and 5s over the 2025 season. Professional golfers average about par on the par 3s and 4s but score almost half a shot better on the par 5s. Tournaments are won on the par 4s and 3s and it's proven from this graph.
+
+```{r}
+#| label: par-averages
+holes |>
+  group_by(par) |>
+  summarise(avg_score = mean(score)) |>
+  ggplot(aes(x = factor(par), y = avg_score)) +
+  geom_col(fill = "blue") +
+  geom_text(aes(label = round(avg_score, 2)), vjust = -0.5) +
+  labs(x = "Hole par", y = "Average score") +
+  theme_minimal()
+```
+
+Sum each player's season (players with 5 or more starts) into wins, top 10s, birdie rate, bogey rate, and average score to par.
+
+```{r}
+#| label: season
+season <- pt |>
+  group_by(player_name) |>
+  summarise(starts      = n(),
+            wins        = sum(win),
+            top10s      = sum(top10),
+            birdie_rate = sum(birdies) / sum(holes),
+            bogey_rate  = sum(bogeys)  / sum(holes),
+            avg_to_par  = sum(to_par)  / sum(holes) * 18, .groups = "drop") |>
+  filter(starts >= 5) |>
+  mutate(volatility = birdie_rate + bogey_rate,
+         z_birdie = as.numeric(scale(birdie_rate)),
+         z_bogey  = as.numeric(scale(bogey_rate)),
+         z_avg    = as.numeric(scale(avg_to_par)),
+         z_vol    = as.numeric(scale(volatility)))
+```
+
+Birdie rate vs. bogey rate for each player.
+
+```{r}
+#| label: birdie-vs-bogey
+ggplot(season, aes(x = birdie_rate * 100, y = bogey_rate * 100)) +
+  geom_point(aes(size = top10s, color = top10s), alpha = 0.75) +
+  scale_color_gradient(low = "grey", high = "blue") +
+  scale_size(range = c(1.5, 7)) +
+  labs(x = "Birdie rate (% of holes)",
+       y = "Bogey rate (% of holes)",
+       color = "Top-10s", size = "Top-10s",
+       title = "Birdie making vs. bogey avoidance",
+       subtitle = "2025 PGA Tour, one point per player") +
+  theme_minimal(base_size = 16) +
+  guides(color = guide_legend(), size = guide_legend())
+```
+
+## Model A: birdies vs. bogeys
+
+Does being better at making birdies help your odds of a top 10 more than being better at avoiding bogeys?
+
+The models are saved to the `models` folder the first time they run (`file =`), so rendering again loads them instead of refitting. Delete the files in `models/` if you change a model and want it to refit.
+
+```{r}
+#| label: fit-A
+fit_A <- brm(
+  top10s | trials(starts) ~ z_birdie + z_bogey,
+  data = season, family = binomial(),
+  prior = c(prior(normal(-2.6, 1), class = "Intercept"),  # ~7% top-10 rate per start
+            prior(normal(0, 1),    class = "b")),
+  chains = 4, iter = 2000, seed = 400
+)
+
+summary(fit_A)
+```
+
+## Model B: playing style at equal skill
+
+At equal skill, is an aggressive player going to play better than a conservative player?
+
+```{r}
+#| label: fit-B
+fit_B <- brm(
+  top10s | trials(starts) ~ z_avg + z_vol,
+  data = season, family = binomial(),
+  prior = c(prior(normal(-2.6, 1), class = "Intercept"),
+            prior(normal(0, 1),    class = "b")),
+  chains = 4, iter = 2000, seed = 400
+)
+summary(fit_B)
+```
+
+## Model checks
+
+```{r}
+#| label: model-checks
+pp_check(fit_A)
+plot(fit_A)
+```
+
+## Shiny app
+
+The interactive app is in `golf.R` in this repository. Open it in RStudio and click **Run App**.
