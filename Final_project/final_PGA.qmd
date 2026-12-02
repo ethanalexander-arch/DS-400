@@ -190,6 +190,3 @@ pp_check(fit_A)
 plot(fit_A)
 ```
 
-## Shiny app
-
-The interactive app is in `golf.R` in this repository. Open it in RStudio and click **Run App**.
